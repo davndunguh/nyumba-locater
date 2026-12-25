@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nyumba Wazi: vacant houses near you</title>
+<meta name="claude:search" content="A community board of vacant houses to rent. People search by area, house type and rent, call the contact, and post or mark their own listings as taken.">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#e9efec;--card:#fff;--ink:#14231f;--red:#b8231c;--green:#0d5c4a;--line:#b9c9c2;box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a17;--card:#172521;--ink:#e8f1ed;--red:#ff7a70;--green:#6fd0b4;--line:#34493f}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1a17;--card:#172521;--ink:#e8f1ed;--red:#ff7a70;--green:#6fd0b4;--line:#34493f}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,Arial,sans-serif}
+main{max-width:46rem;margin:auto;padding:1.25rem}
+h1{font-weight:900;font-size:2.4rem;line-height:1;margin:.5rem 0;color:var(--red)}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:4px;padding:.55rem;width:100%}
+button{width:auto;cursor:pointer;font-weight:600;border-color:var(--green);color:var(--green)}
+:focus-visible{outline:3px solid var(--red)}
+.row{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));margin:.75rem 0}
+.sign{background:var(--card);border:3px solid var(--ink);padding:1rem;margin:.9rem 0;overflow-wrap:anywhere}
+.sign h2{margin:0;font-weight:900;color:var(--red);font-size:1.4rem}
+.rent{font-weight:900;font-size:1.2rem}
+a{color:var(--green);font-weight:600}
+summary{cursor:pointer;font-weight:900;font-size:1.1rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Nyumba Wazi</h1>
+<p>Find a vacant house in your community. View the house before you pay any deposit.</p>
+<div class="row">
+<input id="q" placeholder="Search estate or area" aria-label="Search estate or area">
+<select id="type" aria-label="House type"><option value="">Any house type</option></select>
+<input id="max" type="number" min="0" placeholder="Maximum rent (KSh)" aria-label="Maximum rent">
+</div>
+<details class="sign" id="adm" hidden><summary>Posting fee settings (only you see this)</summary>
+<form id="cf"><div class="row">
+<input name="fee" type="number" min="0" required placeholder="Fee in KSh (0 = free)" aria-label="Posting fee">
+<input name="till" required maxlength="80" placeholder="e.g. Till 123456 or Send Money 07…" aria-label="M-Pesa details">
+</div><button>Save fee</button></form></details>
+<details class="sign"><summary>List a vacant house</summary>
+<form id="f">
+<div class="row">
+<input name="area" required maxlength="60" placeholder="Estate or area" aria-label="Estate or area">
+<select name="type" aria-label="House type"></select>
+<input name="rent" type="number" min="1" required placeholder="Monthly rent (KSh)" aria-label="Monthly rent">
+<input name="phone" type="tel" required maxlength="20" placeholder="Contact phone" aria-label="Contact phone">
+</div>
+<textarea name="note" maxlength="300" rows="2" placeholder="Water, electricity, deposit, landmarks" aria-label="Details"></textarea>
+<p id="ph" hidden><label>House photos (up to 3)<input name="photos" type="file" accept="image/*" multiple></label></p>
+<div id="pay" hidden><p id="how"></p><input name="code" minlength="10" maxlength="10" placeholder="M-Pesa transaction code" aria-label="M-Pesa transaction code"></div>
+<p>Your phone number will be visible to everyone using this board.</p>
+<button>Post house</button>
+</form></details>
+<p id="msg" role="status">Loading houses…</p>
+<div id="list"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s),f=$('#f');
+['Single room','Bedsitter','1 bedroom','2 bedroom','3+ bedroom'].forEach(t=>{$('#type').add(new Option(t));f.type.add(new Option(t))});
+let assets,busy=false,all=[],mine=[],db,me,ready=false,owner=false,cfg={fee:0,till:''},ok=[],cfgReady=false,okReady=false;
+const key=h=>h.uid+'_'+h.at;
+async function admin(name,data){try{await db.doc('admin/'+name).set(data)}catch(e){$('#msg').textContent='Not saved. Try again.'}}
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function draw(){
+ if(!ready||!cfgReady||!okReady)return;
+ $('#pay').hidden=!cfg.fee;f.code.required=!!cfg.fee;
+ $('#how').textContent='Posting costs KSh '+cfg.fee+'. Pay by M-Pesa to '+cfg.till+', then enter the transaction code. Your house appears after the payment is checked.';
+ const q=$('#q').value.toLowerCase(),t=$('#type').value,m=+$('#max').value;
+ const live=h=>!cfg.fee||ok.includes(key(h));
+ const rows=all.filter(h=>(live(h)||owner||h.uid===me)&&String(h.area).toLowerCase().includes(q)&&(!t||h.type===t)&&(!m||h.rent<=m)).sort((a,b)=>b.at-a.at);
+ $('#list').replaceChildren(...rows.map(h=>{
+  const c=el('article','','sign'),a=el('a','Call '+h.phone);
+  a.href='tel:'+String(h.phone).replace(/[^\d+]/g,'');
+  for(const id of h.photos||[]){const i=el('img','');i.src='/_blob/'+encodeURIComponent(id);i.alt='Photo of the house';i.loading='lazy';i.style.cssText='width:100%;max-height:18rem;object-fit:cover;margin-bottom:.5rem';c.append(i)}
+  c.append(el('h2',h.type+' to let'),el('div',h.area),el('div','KSh '+Number(h.rent).toLocaleString()+' per month','rent'),el('p',h.note||''),el('div','Posted '+new Date(h.at).toLocaleDateString()),a);
+  if(!live(h)){
+   c.append(el('p','Awaiting payment check'+(owner?'. M-Pesa code: '+(h.code||'none'):'')));
+   if(owner){const b=el('button','Approve');b.style.marginRight='1rem';b.onclick=()=>admin('approved',{ids:[...ok,key(h)]});c.append(b)}
+  }
+  if(h.uid===me){const b=el('button','Mark as taken');b.style.marginLeft='1rem';b.onclick=()=>save(mine.filter(x=>x.at!==h.at));c.append(b)}
+  return c}));
+ $('#msg').textContent=rows.length?'':all.length?'No houses match. Try a wider search.':'No houses listed yet. Be the first to post one.';
+}
+async function save(items){
+ try{await db.doc('houses/'+me).set({items});return true}
+ catch(e){$('#msg').textContent='Not saved. You may not have permission to post on this board.';return false}
+}
+async function shrink(file){
+ const img=await createImageBitmap(file),k=Math.min(1,1200/Math.max(img.width,img.height)),cv=document.createElement('canvas');
+ cv.width=img.width*k;cv.height=img.height*k;cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+ return new Promise(res=>cv.toBlob(res,'image/jpeg',.8));
+}
+f.onsubmit=async e=>{
+ e.preventDefault();
+ if(!ready||!me){$('#msg').textContent='Sign in to post a house.';return}
+ if(busy)return;
+ const d=Object.fromEntries(new FormData(f)),files=[...f.photos.files];delete d.photos;
+ if(files.length>3){$('#msg').textContent='Choose up to 3 photos.';return}
+ busy=true;$('#msg').textContent='Posting…';d.photos=[];
+ try{for(const x of files)d.photos.push((await assets.upload(await shrink(x))).id)}
+ catch(err){busy=false;$('#msg').textContent='Photo upload failed. Try a smaller JPEG or PNG.';return}
+ d.rent=+d.rent;d.at=Date.now();d.code=d.code.trim().toUpperCase();
+ const saved=await save([...mine,d]);busy=false;
+ if(saved){$('#msg').textContent='Posted.';f.reset();f.closest('details').open=false}
+};
+$('#cf').onsubmit=e=>{e.preventDefault();const c=e.target;admin('config',{fee:+c.fee.value,till:c.till.value.trim()})};
+['q','type','max'].forEach(i=>$('#'+i).oninput=draw);
+(async()=>{
+ const fail=()=>$('#msg').textContent='Houses could not load. Sign in and open the shared link.';
+ const timer=setTimeout(fail,10000);
+ try{
+  db=await window.claude?.use('db');const user=await window.claude?.use('user');
+  if(!db||!user){clearTimeout(timer);return fail()}
+  assets=await window.claude.use('assets');$('#ph').hidden=!assets;
+  me=await user.id();owner=(await user.isOwner())??false;$('#adm').hidden=!owner;
+  db.doc('admin/config').onSnapshot(s=>{cfg=s.data()||cfg;cfgReady=true;if(s.exists){$('#cf').fee.value=cfg.fee;$('#cf').till.value=cfg.till}draw()},fail);
+  db.doc('admin/approved').onSnapshot(s=>{ok=s.data()?.ids||[];okReady=true;draw()},fail);
+  db.collection('houses').onSnapshot(s=>{
+   clearTimeout(timer);ready=true;
+   all=s.docs.flatMap(d=>(d.data().items||[]).map(h=>({...h,uid:d.id})));
+   mine=(s.docs.find(d=>d.id===me)?.data().items)||[];
+   draw();
+  },fail);
+ }catch(e){clearTimeout(timer);fail()}
+})();
+</script>
+</body>
+</html>
